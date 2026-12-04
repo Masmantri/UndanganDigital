@@ -106,6 +106,11 @@
   <!-- Toast Notification Container -->
   <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0"></div>
 
+  <!-- Hidden YouTube Audio Player Container -->
+  <div id="yt-hidden-audio-wrapper" class="fixed -left-[9999px] -top-[9999px] w-1 h-1 opacity-0 pointer-events-none overflow-hidden" aria-hidden="true">
+    <div id="yt-audio-player"></div>
+  </div>
+
   <!-- Loading Overlay Awal -->
   <div id="app-loader" class="fixed inset-0 z-[90] bg-white/95 backdrop-blur-md flex flex-col items-center justify-center transition-opacity duration-500">
     <div class="w-14 h-14 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/25 mb-4 animate-bounce">
@@ -475,8 +480,13 @@
             </div>
 
             <div class="pt-3 border-t border-slate-100 space-y-2">
-              <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">3. Atau URL Audio MP3 Eksternal (Opsional)</label>
-              <input type="url" id="input-url-music" oninput="handleCustomMusicUrl(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" placeholder="https://example.com/lagu-romantis.mp3" />
+              <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">3. Atau URL YouTube / YouTube Music / Google Drive / MP3</label>
+              <input type="url" id="input-url-music" oninput="handleCustomMusicUrl(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" placeholder="https://www.youtube.com/watch?v=... atau https://music.youtube.com/..." />
+              <div id="yt-url-badge" class="hidden items-center gap-1.5 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1.5 rounded-xl">
+                <i data-lucide="youtube" class="w-3.5 h-3.5 shrink-0"></i>
+                <span>Link YouTube / YouTube Music terdeteksi! Siap diputar & dikontrol Play/Pause via tombol musik mengambang.</span>
+              </div>
+              <p class="text-[11px] text-slate-500">Mendukung link <strong>YouTube</strong>, <strong>YouTube Music</strong>, <strong>Google Drive</strong>, maupun URL MP3 langsung.</p>
             </div>
 
             <div class="flex items-center gap-3 pt-2">
@@ -815,12 +825,13 @@
   <!-- ===================================================================== -->
   <!-- FIREBASE & APPLICATION LOGIC                                          -->
   <!-- ===================================================================== -->
+  <script src="https://cdn.jsdelivr.net/npm/lz-string@1.5.0/libs/lz-string.min.js"></script>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, doc, getDoc, setDoc, addDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-    // Inisialisasi Firebase dari Environment Globals
+    // Inisialisasi Firebase dari Environment Globals (jika berjalan di lingkungan terintegrasi)
     const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
     const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
 
@@ -831,7 +842,7 @@
 
     async function initFirebase() {
       if (!firebaseConfig) {
-        console.warn("Firebase config tidak ditemukan, berjalan dalam mode lokal.");
+        // Berjalan mandiri di GitHub Pages / hosting statis tanpa global config
         return false;
       }
       try {
@@ -856,8 +867,9 @@
     // Ekspos ke window untuk digunakan oleh script utama aplikasi
     window.CloudStore = {
       isReady: () => Boolean(db && currentUser),
+      isStandaloneHost: () => !Boolean(firebaseConfig),
       async saveInvitation(id, data) {
-        if (!db || !currentUser) throw new Error("Koneksi cloud belum siap.");
+        if (!db || !currentUser) throw new Error("STANDALONE_MODE");
 
         // Pisahkan data audio besar menjadi chunk agar melewati batas 1MB per dokumen Firestore
         const cleanData = { ...data };
@@ -1059,11 +1071,62 @@
     ];
 
     const MUSIC_PRESETS = [
-      { id: 'romantic-piano', title: 'Serenade Piano Lembut', desc: 'Nada piano & pad hangat untuk pernikahan romantis', tempo: 72, notes: [261.63, 329.63, 392.00, 493.88, 523.25, 493.88, 392.00, 329.63] },
-      { id: 'music-box', title: 'Kotak Musik Klasik', desc: 'Alunan denting lembut penuh nostalgia', tempo: 84, notes: [392.00, 440.00, 493.88, 587.33, 659.25, 587.33, 493.88, 440.00] },
-      { id: 'islamic-oud', title: 'Harmoni Syahdu Timur Tengah', desc: 'Nuansa Hijaz khidmat untuk Walimah, Khitan & Aqiqah', tempo: 68, notes: [293.66, 311.13, 369.99, 392.00, 440.00, 392.00, 369.99, 311.13] },
-      { id: 'cheerful-harp', title: 'Harpa Ceria & Syukur', desc: 'Melodi cerah untuk Ulang Tahun & Gathering', tempo: 96, notes: [349.23, 440.00, 523.25, 659.25, 698.46, 659.25, 523.25, 440.00] }
+      { id: 'romantic-piano', title: 'Serenade Piano Lembut', desc: 'Nada piano & pad hangat untuk pernikahan romantis', tempo: 72, notes: [261.63, 329.63, 392.00, 493.88, 523.25, 493.88, 392.00, 329.63], driveUrl: '' },
+      { id: 'music-box', title: 'Kotak Musik Klasik', desc: 'Alunan denting lembut penuh nostalgia', tempo: 84, notes: [392.00, 440.00, 493.88, 587.33, 659.25, 587.33, 493.88, 440.00], driveUrl: '' },
+      { id: 'islamic-oud', title: 'Harmoni Syahdu Timur Tengah', desc: 'Nuansa Hijaz khidmat untuk Walimah, Khitan & Aqiqah', tempo: 68, notes: [293.66, 311.13, 369.99, 392.00, 440.00, 392.00, 369.99, 311.13], driveUrl: '' },
+      { id: 'cheerful-harp', title: 'Harpa Ceria & Syukur', desc: 'Melodi cerah untuk Ulang Tahun & Gathering', tempo: 96, notes: [349.23, 440.00, 523.25, 659.25, 698.46, 659.25, 523.25, 440.00], driveUrl: '' }
     ];
+
+    // Konverter URL Google Drive menjadi Direct Stream / Image Embed yang kompatibel lintas browser
+    function resolveMediaUrl(rawUrl, type = 'image') {
+      if (!rawUrl || typeof rawUrl !== 'string') return '';
+      const trimmed = rawUrl.trim();
+      if (!trimmed || trimmed.startsWith('data:')) return trimmed;
+
+      // Ekstrak File ID dari berbagai format link Google Drive
+      const patterns = [
+        /drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/,
+        /drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/,
+        /drive\.google\.com\/uc\?(?:export=[^&]+&)?id=([a-zA-Z0-9_-]+)/,
+        /lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/
+      ];
+
+      let fileId = null;
+      for (const regex of patterns) {
+        const match = trimmed.match(regex);
+        if (match && match[1]) {
+          fileId = match[1];
+          break;
+        }
+      }
+
+      if (!fileId) return trimmed;
+
+      if (type === 'audio') {
+        // Endpoint streaming langsung audio MP3/M4A dari Google Drive
+        return `https://docs.google.com/uc?export=open&id=${fileId}`;
+      }
+      // Endpoint gambar resolusi tinggi Google Drive yang bebas blokir hotlink
+      return `https://lh3.googleusercontent.com/d/${fileId}=w1600`;
+    }
+
+    // Ekstrak Video ID dari link YouTube / YouTube Music / YouTube Shorts / youtu.be
+    function extractYouTubeVideoId(rawUrl) {
+      if (!rawUrl || typeof rawUrl !== 'string') return null;
+      const trimmed = rawUrl.trim();
+      const patterns = [
+        /(?:youtube\.com\/watch\?v=|music\.youtube\.com\/watch\?v=)([a-zA-Z0-9_-]{11})/,
+        /youtu\.be\/([a-zA-Z0-9_-]{11})/,
+        /youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/,
+        /youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/,
+        /[?&]v=([a-zA-Z0-9_-]{11})/
+      ];
+      for (const regex of patterns) {
+        const match = trimmed.match(regex);
+        if (match && match[1]) return match[1];
+      }
+      return null;
+    }
 
     const QUOTE_PRESETS = {
       islami_nikah: {
@@ -1099,14 +1162,12 @@
     };
 
     // -----------------------------------------------------------------------
-    // 2. DEFAULT INVITATION STATE
+    // 2. STATE UTAMA APLIKASI (DEFAULT STATE & VARIABEL GLOBAL)
     // -----------------------------------------------------------------------
     function getDefaultState() {
-      // Set tanggal default 14 hari dari sekarang
-      const futureDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
-      const yyyy = futureDate.getFullYear();
-      const mm = String(futureDate.getMonth() + 1).padStart(2, '0');
-      const dd = String(futureDate.getDate()).padStart(2, '0');
+      const futureDate = new Date();
+      futureDate.setDate(futureDate.getDate() + 30);
+      const isoDate = futureDate.toISOString().split('T')[0];
 
       return {
         id: null,
@@ -1114,10 +1175,10 @@
         coverSubtitle: 'The Wedding of',
         coverTitle: 'Raka & Kirana',
         previewGuestName: 'Bapak Budi Santoso & Keluarga',
-        openingGreeting: 'Assalamu’alaikum Warahmatullahi Wabarakatuh',
-        openingText: 'Dengan memohon rahmat dan ridho Allah SWT, kami bermaksud menyelenggarakan acara pernikahan putra-putri kami:',
-        quoteText: '“Dan di antara tanda-tanda kekuasaan-Nya ialah Dia menciptakan untukmu isteri-isteri dari jenismu sendiri, supaya kamu cenderung dan merasa tenteram kepadanya, dan dijadikan-Nya diantaramu rasa kasih dan sayang.”',
-        quoteSource: 'QS. Ar-Rum: 21',
+        openingGreeting: QUOTE_PRESETS.islami_nikah.greeting,
+        openingText: QUOTE_PRESETS.islami_nikah.text,
+        quoteText: QUOTE_PRESETS.islami_nikah.quote,
+        quoteSource: QUOTE_PRESETS.islami_nikah.source,
         hasSecondPerson: true,
         person1: {
           shortName: 'Raka',
@@ -1127,8 +1188,8 @@
         },
         person2: {
           shortName: 'Kirana',
-          fullName: 'Kirana Putri Maharani, S.E.',
-          parents: 'Putri kedua dari Bapak Drs. Bambang Sutrisno & Ibu Ratna Dewi',
+          fullName: 'Kirana Larasati Putri, S.E.',
+          parents: 'Putri kedua dari Bapak Drs. Bambang Sutrisno & Ibu Endang Lestari',
           photo: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=500&q=80'
         },
         themeId: 'floral-sage',
@@ -1140,12 +1201,12 @@
         customMusicUrl: '',
         uploadedMusicData: '',
         uploadedMusicName: '',
-        countdownDate: `${yyyy}-${mm}-${dd}`,
+        countdownDate: isoDate,
         countdownTime: '09:00',
         sessions: [
           {
             title: 'Akad Nikah',
-            date: `${yyyy}-${mm}-${dd}`,
+            date: isoDate,
             time: '08:00 - 10:00 WIB',
             venue: 'Masjid Agung Al-Azhar',
             address: 'Jl. Sisingamangaraja No. 1, Kebayoran Baru, Jakarta Selatan',
@@ -1153,35 +1214,34 @@
           },
           {
             title: 'Resepsi Pernikahan',
-            date: `${yyyy}-${mm}-${dd}`,
+            date: isoDate,
             time: '11:00 - 14:00 WIB',
-            venue: 'Grand Ballroom Nusantara',
-            address: 'Jl. Jenderal Sudirman Kav. 45, Jakarta Pusat',
-            mapsUrl: 'https://maps.google.com/?q=Sudirman+Jakarta'
+            venue: 'Balai Kartini Nusa Indah',
+            address: 'Jl. Gatot Subroto Kav. 37, Kuningan, Jakarta Selatan',
+            mapsUrl: 'https://maps.google.com/?q=Balai+Kartini+Jakarta'
           }
         ],
         stories: [
-          { year: '2022', title: 'Pertama Kali Bertemu', desc: 'Berawal dari pertemuan tidak sengaja di sebuah seminar kampus, percakapan singkat membawa kami pada pertemanan yang hangat.' },
-          { year: '2024', title: 'Menjalin Komitmen', desc: 'Setelah saling mengenal keluarga masing-masing, kami mantap melangkah menuju jenjang yang lebih serius.' },
-          { year: '2026', title: 'Menuju Hari Bahagia', desc: 'Dengan restu kedua orang tua, kami siap memulai lembaran baru dalam ikatan suci pernikahan.' }
+          { year: '2022', title: 'Pertama Kali Bertemu', desc: 'Dipertemukan dalam sebuah proyek kolaborasi kreatif yang membawa obrolan panjang penuh makna.' },
+          { year: '2024', title: 'Komitmen & Lamaran', desc: 'Memantapkan hati di hadapan kedua keluarga besar untuk melangkah ke jenjang pernikahan.' },
+          { year: '2026', title: 'Hari Bahagia', desc: 'Dengan memohon doa restu, kami mengikat janji suci untuk membangun rumah tangga bersama.' }
         ],
         gallery: [
+          'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=800&q=80',
           'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?auto=format&fit=crop&w=800&q=80',
-          'https://images.unsplash.com/photo-1519225421980-715cb0215aed?auto=format&fit=crop&w=800&q=80',
           'https://images.unsplash.com/photo-1520854221256-17451cc331bf?auto=format&fit=crop&w=800&q=80',
           'https://images.unsplash.com/photo-1465495976277-4387d4b0b4c6?auto=format&fit=crop&w=800&q=80'
         ],
         gifts: [
-          { bank: 'Bank BCA', number: '8830192847', holder: 'Raka Pratama Wijaya' },
-          { bank: 'Bank Mandiri', number: '1320098471234', holder: 'Kirana Putri Maharani' }
+          { bank: 'Bank BCA', number: '8830123456', holder: 'Raka Pratama Wijaya' },
+          { bank: 'Bank Mandiri', number: '1240098765432', holder: 'Kirana Larasati Putri' }
+        ],
+        waRecipients: [
+          { name: 'Bapak Budi Santoso & Keluarga', phone: '', sent: false }
         ],
         enableRsvp: true,
         closingText: 'Merupakan suatu kehormatan dan kebahagiaan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir untuk memberikan doa restu.',
-        turutMengundang: 'Kel. Besar Bapak H. Hendra Wijaya\nKel. Besar Bapak Drs. Bambang Sutrisno',
-        waRecipients: [
-          { name: 'Bapak Budi Santoso & Keluarga', phone: '6281234567890', sent: false },
-          { name: 'Ibu Siti Aminah', phone: '', sent: false }
-        ]
+        turutMengundang: 'Kel. Besar Bapak H. Hendra Wijaya\nKel. Besar Bapak Drs. Bambang Sutrisno'
       };
     }
 
@@ -1194,13 +1254,37 @@
     let countdownInterval = null;
 
     // -----------------------------------------------------------------------
-    // 3. WEB AUDIO SYNTHESIZER + EXTERNAL MP3 PLAYER
+    // 3. WEB AUDIO SYNTHESIZER + YOUTUBE IFRAME API + EXTERNAL MP3 PLAYER
     // -----------------------------------------------------------------------
+    let ytApiLoaded = false;
+    let ytApiReadyCallbacks = [];
+    window.onYouTubeIframeAPIReady = () => {
+      ytApiLoaded = true;
+      ytApiReadyCallbacks.forEach(cb => cb());
+      ytApiReadyCallbacks = [];
+    };
+
+    function ensureYouTubeApi(callback) {
+      if (ytApiLoaded && window.YT && window.YT.Player) {
+        callback();
+        return;
+      }
+      ytApiReadyCallbacks.push(callback);
+      if (!document.getElementById('yt-iframe-api-script')) {
+        const tag = document.createElement('script');
+        tag.id = 'yt-iframe-api-script';
+        tag.src = 'https://www.youtube.com/iframe_api';
+        document.head.appendChild(tag);
+      }
+    }
+
     class AmbientMusicEngine {
       constructor() {
         this.ctx = null;
         this.timer = null;
         this.audioEl = null;
+        this.ytPlayer = null;
+        this.currentYtId = null;
         this.isPlaying = false;
         this.step = 0;
       }
@@ -1210,20 +1294,91 @@
         this.isPlaying = true;
         this.updateUI();
 
-        const audioSource = (uploadedData && uploadedData.startsWith('data:audio'))
-          ? uploadedData
-          : (customUrl && customUrl.trim().startsWith('http') ? customUrl.trim() : '');
+        const preset = MUSIC_PRESETS.find(m => m.id === musicId) || MUSIC_PRESETS[0];
+        const ytVideoId = extractYouTubeVideoId(customUrl) || extractYouTubeVideoId(preset.driveUrl);
+
+        // 1. Prioritaskan File Upload Lokal jika ada
+        if (uploadedData && uploadedData.startsWith('data:audio')) {
+          this.audioEl = new Audio(uploadedData);
+          this.audioEl.loop = true;
+          this.audioEl.play().catch(() => this.startSynth(musicId));
+          return;
+        }
+
+        // 2. Dukungan Link YouTube / YouTube Music
+        if (ytVideoId) {
+          this.playYouTube(ytVideoId, musicId);
+          return;
+        }
+
+        // 3. Dukungan URL Google Drive / MP3 Eksternal
+        const resolvedCustomAudio = resolveMediaUrl(customUrl, 'audio');
+        const resolvedPresetAudio = resolveMediaUrl(preset.driveUrl, 'audio');
+        const audioSource = (resolvedCustomAudio && resolvedCustomAudio.startsWith('http'))
+          ? resolvedCustomAudio
+          : ((resolvedPresetAudio && resolvedPresetAudio.startsWith('http')) ? resolvedPresetAudio : '');
 
         if (audioSource) {
           this.audioEl = new Audio(audioSource);
           this.audioEl.loop = true;
           this.audioEl.play().catch(() => {
-            // Fallback ke Web Audio Synth jika URL eksternal diblokir/gagal
+            // Fallback ke Web Audio Synth jika file Google Drive belum publik atau diblokir
             this.startSynth(musicId);
           });
         } else {
           this.startSynth(musicId);
         }
+      }
+
+      playYouTube(videoId, fallbackMusicId) {
+        ensureYouTubeApi(() => {
+          if (!this.isPlaying) return;
+
+          if (this.ytPlayer && typeof this.ytPlayer.loadVideoById === 'function') {
+            if (this.currentYtId === videoId) {
+              this.ytPlayer.playVideo();
+            } else {
+              this.currentYtId = videoId;
+              this.ytPlayer.loadVideoById({ videoId, startSeconds: 0 });
+            }
+            return;
+          }
+
+          this.currentYtId = videoId;
+          this.ytPlayer = new YT.Player('yt-audio-player', {
+            height: '1',
+            width: '1',
+            videoId,
+            playerVars: {
+              autoplay: 1,
+              controls: 0,
+              loop: 1,
+              playlist: videoId,
+              playsinline: 1,
+              rel: 0
+            },
+            events: {
+              onReady: (event) => {
+                if (this.isPlaying) {
+                  event.target.setVolume(85);
+                  event.target.playVideo();
+                }
+              },
+              onStateChange: (event) => {
+                // Loop otomatis saat selesai
+                if (event.data === YT.PlayerState.ENDED && this.isPlaying) {
+                  event.target.playVideo();
+                }
+              },
+              onError: () => {
+                // Jika video YouTube dibatasi embed oleh pemilik channel, fallback ke synth lembut
+                if (this.isPlaying) {
+                  this.startSynth(fallbackMusicId);
+                }
+              }
+            }
+          });
+        });
       }
 
       startSynth(musicId) {
@@ -1278,6 +1433,11 @@
           this.audioEl.pause();
           this.audioEl = null;
         }
+        if (this.ytPlayer && typeof this.ytPlayer.pauseVideo === 'function') {
+          try {
+            this.ytPlayer.pauseVideo();
+          } catch (e) { /* abaikan jika player belum siap */ }
+        }
         this.updateUI();
       }
 
@@ -1294,9 +1454,10 @@
           const icon = btn.querySelector('.disc-icon');
           if (this.isPlaying) {
             btn.classList.remove('paused-spin');
-            if (icon) icon.setAttribute('data-lucide', 'disc-3');
+            if (icon) icon.setAttribute('data-lucide', 'pause');
           } else {
             btn.classList.add('paused-spin');
+            if (icon) icon.setAttribute('data-lucide', 'play');
           }
         });
 
@@ -1399,9 +1560,10 @@
 
     window.handlePersonPhotoUrl = (personNum, url) => {
       const target = personNum === 1 ? state.person1 : state.person2;
-      target.photo = url;
+      const resolved = resolveMediaUrl(url, 'image');
+      target.photo = resolved;
       const thumb = document.getElementById(`preview-thumb-person${personNum}`);
-      if (thumb) thumb.src = url || `https://placehold.co/100x100/e2e8f0/64748b?text=Foto+${personNum}`;
+      if (thumb) thumb.src = resolved || `https://placehold.co/100x100/e2e8f0/64748b?text=Foto+${personNum}`;
       renderInvitationView('studio');
     };
 
@@ -1471,11 +1633,19 @@
     };
 
     window.handleCustomMusicUrl = (url) => {
-      state.customMusicUrl = url;
-      if (url && url.trim()) {
+      const trimmed = (url || '').trim();
+      const ytId = extractYouTubeVideoId(trimmed);
+      state.customMusicUrl = ytId ? trimmed : resolveMediaUrl(trimmed, 'audio');
+
+      if (state.customMusicUrl) {
         state.uploadedMusicData = '';
         state.uploadedMusicName = '';
         syncMediaInputsUI();
+      }
+      const ytBadge = document.getElementById('yt-url-badge');
+      if (ytBadge) {
+        ytBadge.classList.toggle('hidden', !ytId);
+        ytBadge.classList.toggle('flex', Boolean(ytId));
       }
       renderMusicPresets();
     };
@@ -1544,6 +1714,7 @@
       const clearMusicBtn = document.getElementById('btn-clear-uploaded-music');
       const musicNameEl = document.getElementById('uploaded-music-name');
       const musicUrlInput = document.getElementById('input-url-music');
+      const ytBadge = document.getElementById('yt-url-badge');
 
       if (state.uploadedMusicData) {
         if (musicBadge) musicBadge.classList.remove('hidden');
@@ -1556,26 +1727,43 @@
       if (musicUrlInput) {
         musicUrlInput.value = state.customMusicUrl || '';
       }
+      if (ytBadge) {
+        const hasYt = Boolean(extractYouTubeVideoId(state.customMusicUrl));
+        ytBadge.classList.toggle('hidden', !hasYt);
+        ytBadge.classList.toggle('flex', hasYt);
+      }
     }
 
     function generateShortId() {
       const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-      let res = '';
+      let result = '';
       for (let i = 0; i < 8; i++) {
-        res += chars[Math.floor(Math.random() * chars.length)];
+        result += chars.charAt(Math.floor(Math.random() * chars.length));
       }
-      return res;
+      return result;
     }
 
     // -----------------------------------------------------------------------
-    // 5. BOOTSTRAP MODE DETECTION (?id=... vs STUDIO)
+    // 5. BOOTSTRAP APLIKASI: DETEKSI MODE TAMU (?id=...) VS STUDIO EDITOR
     // -----------------------------------------------------------------------
     window.bootApp = async function () {
       const urlParams = new URLSearchParams(window.location.search);
       let invId = urlParams.get('id');
 
-      // Cek juga hash format #undangan/xxx
-      if (!invId && window.location.hash.startsWith('#undangan/')) {
+      // Cek juga hash format #undangan/xxx atau #d=xxx (tautan mandiri GitHub Pages)
+      let embeddedPayload = null;
+      if (window.location.hash.startsWith('#d=')) {
+        try {
+          const compressed = window.location.hash.slice(3).split('&')[0];
+          const jsonStr = window.LZString ? LZString.decompressFromEncodedURIComponent(compressed) : null;
+          if (jsonStr) {
+            embeddedPayload = JSON.parse(jsonStr);
+            invId = embeddedPayload.id || 'shared';
+          }
+        } catch (e) {
+          console.warn('Gagal membaca payload URL:', e);
+        }
+      } else if (!invId && window.location.hash.startsWith('#undangan/')) {
         invId = window.location.hash.replace('#undangan/', '').split('?')[0].trim();
       }
 
@@ -1589,16 +1777,18 @@
         isGuestMode = true;
         document.getElementById('loader-text').textContent = 'Memuat Undangan Digital...';
 
-        let loaded = null;
-        if (window.CloudStore && window.CloudStore.isReady()) {
+        let loaded = embeddedPayload;
+        if (!loaded && window.CloudStore && window.CloudStore.isReady()) {
           loaded = await window.CloudStore.loadInvitation(invId);
         }
 
         if (loaded) {
           state = { ...getDefaultState(), ...loaded, id: invId };
-          subscribeToRsvps(invId);
+          if (window.CloudStore && window.CloudStore.isReady()) {
+            subscribeToRsvps(invId);
+          }
         } else {
-          // Jika ID tidak ditemukan di cloud, tampilkan pesan ramah + tombol buat baru
+          // Jika ID tidak ditemukan, tampilkan pesan ramah + tombol buat baru
           renderNotFoundGuestView(invId);
           hideLoader();
           return;
@@ -1935,7 +2125,7 @@
     };
 
     window.setQuickBg = (url) => {
-      state.bgImage = url;
+      state.bgImage = resolveMediaUrl(url, 'image');
       syncMediaInputsUI();
       renderInvitationView('studio');
     };
@@ -2135,7 +2325,7 @@
     };
 
     window.updateGalleryPhoto = (idx, val) => {
-      state.gallery[idx] = val;
+      state.gallery[idx] = resolveMediaUrl(val, 'image');
       renderInvitationView('studio');
     };
 
@@ -2200,10 +2390,10 @@
              style="--inv-display:${font.display}; --inv-body:${font.body}; background-color:${theme.bg}; color:${theme.text};">
 
           <!-- FLOATING MUSIC DISC BUTTON -->
-          <button type="button" onclick="toggleInvitationMusic()" title="Putar / Jeda Musik"
-            class="music-disc-btn ${musicPlayer.isPlaying ? '' : 'paused-spin'} animate-spin-slow fixed ${mode === 'guest' ? 'bottom-5 right-5' : 'bottom-4 right-4'} z-40 w-11 h-11 rounded-full shadow-xl flex items-center justify-center border-2 transition-transform hover:scale-105"
+          <button type="button" onclick="toggleInvitationMusic()" title="Play / Pause Musik Latar"
+            class="music-disc-btn ${musicPlayer.isPlaying ? '' : 'paused-spin'} animate-spin-slow fixed ${mode === 'guest' ? 'bottom-5 right-5' : 'bottom-4 right-4'} z-40 w-12 h-12 rounded-full shadow-xl flex items-center justify-center border-2 transition-transform hover:scale-105 active:scale-95"
             style="background-color:${theme.primary}; color:#FFFFFF; border-color:${theme.accent};">
-            <i data-lucide="disc-3" class="disc-icon w-5 h-5"></i>
+            <i data-lucide="${musicPlayer.isPlaying ? 'pause' : 'play'}" class="disc-icon w-5 h-5"></i>
           </button>
 
           <!-- =============================================================== -->
@@ -2213,10 +2403,10 @@
             class="${isCoverOpen ? 'hidden' : 'flex'} ${mode === 'guest' ? 'fixed inset-0 z-50' : 'min-h-[740px] h-full w-full z-30'} flex-col items-center justify-between text-center px-6 py-12 relative overflow-hidden transition-all duration-700">
             
             <!-- Background Cover Image -->
-            ${state.bgImage ? `
-              <img src="${escapeHtml(state.bgImage)}" alt="Cover" class="absolute inset-0 w-full h-full object-cover scale-105" onerror="this.style.display='none'" />
-            ` : ''}
-            <div class="absolute inset-0" style="background: linear-gradient(to bottom, rgba(15,15,15,${overlayAlpha}), rgba(10,10,10,${Math.min(0.92, overlayAlpha + 0.35)}));"></div>
+          ${state.bgImage ? `
+            <img src="${escapeHtml(resolveMediaUrl(state.bgImage, 'image'))}" alt="Cover" class="absolute inset-0 w-full h-full object-cover scale-105" onerror="this.style.display='none'" />
+          ` : ''}
+          <div class="absolute inset-0" style="background: linear-gradient(to bottom, rgba(15,15,15,${overlayAlpha}), rgba(10,10,10,${Math.min(0.92, overlayAlpha + 0.35)}));"></div>
 
             <!-- Ornamen Atas -->
             <div class="relative z-10 space-y-2 mt-4">
@@ -2254,11 +2444,11 @@
           <div id="inv-body-${mode}" class="${isCoverOpen ? 'block' : 'hidden'} pb-20">
             
             <!-- HERO BANNER -->
-            <header class="relative py-16 px-6 text-center overflow-hidden">
-              ${state.bgImage ? `
-                <img src="${escapeHtml(state.bgImage)}" alt="Hero" class="absolute inset-0 w-full h-full object-cover opacity-20" onerror="this.style.display='none'" />
-              ` : ''}
-              <div class="relative z-10 max-w-xl mx-auto space-y-4">
+          <header class="relative py-16 px-6 text-center overflow-hidden">
+            ${state.bgImage ? `
+              <img src="${escapeHtml(resolveMediaUrl(state.bgImage, 'image'))}" alt="Hero" class="absolute inset-0 w-full h-full object-cover opacity-20" onerror="this.style.display='none'" />
+            ` : ''}
+            <div class="relative z-10 max-w-xl mx-auto space-y-4">
                 <p class="text-xs uppercase tracking-[0.25em] font-semibold" style="color:${theme.primary};">
                   ${escapeHtml(state.coverSubtitle)}
                 </p>
@@ -2283,26 +2473,26 @@
               <!-- Profil Mempelai / Tuan Rumah -->
               <div class="pt-6 grid grid-cols-1 ${state.hasSecondPerson ? 'sm:grid-cols-2' : ''} gap-6 items-center">
                 <!-- Profil 1 -->
+              <div class="p-6 rounded-3xl border shadow-sm space-y-3 text-center" style="background-color:${theme.surface}; border-color:${theme.accent}40;">
+                ${state.person1.photo ? `
+                  <img src="${escapeHtml(resolveMediaUrl(state.person1.photo, 'image'))}" alt="${escapeHtml(state.person1.shortName)}"
+                    onerror="this.src='https://placehold.co/300x300/e2e8f0/475569?text=Foto'"
+                    class="w-28 h-28 rounded-full object-cover mx-auto border-4 shadow-md" style="border-color:${theme.accent};" />
+                ` : ''}
+                <h4 class="inv-font-display text-3xl sm:text-4xl" style="color:${theme.primary};">${escapeHtml(state.person1.shortName)}</h4>
+                <p class="font-bold text-sm sm:text-base">${escapeHtml(state.person1.fullName)}</p>
+                <p class="text-xs leading-relaxed opacity-75">${escapeHtml(state.person1.parents)}</p>
+              </div>
+
+              <!-- Profil 2 (Jika Pasangan) -->
+              ${state.hasSecondPerson ? `
                 <div class="p-6 rounded-3xl border shadow-sm space-y-3 text-center" style="background-color:${theme.surface}; border-color:${theme.accent}40;">
-                  ${state.person1.photo ? `
-                    <img src="${escapeHtml(state.person1.photo)}" alt="${escapeHtml(state.person1.shortName)}"
+                  ${state.person2.photo ? `
+                    <img src="${escapeHtml(resolveMediaUrl(state.person2.photo, 'image'))}" alt="${escapeHtml(state.person2.shortName)}"
                       onerror="this.src='https://placehold.co/300x300/e2e8f0/475569?text=Foto'"
                       class="w-28 h-28 rounded-full object-cover mx-auto border-4 shadow-md" style="border-color:${theme.accent};" />
                   ` : ''}
-                  <h4 class="inv-font-display text-3xl sm:text-4xl" style="color:${theme.primary};">${escapeHtml(state.person1.shortName)}</h4>
-                  <p class="font-bold text-sm sm:text-base">${escapeHtml(state.person1.fullName)}</p>
-                  <p class="text-xs leading-relaxed opacity-75">${escapeHtml(state.person1.parents)}</p>
-                </div>
-
-                <!-- Profil 2 (Jika Pasangan) -->
-                ${state.hasSecondPerson ? `
-                  <div class="p-6 rounded-3xl border shadow-sm space-y-3 text-center" style="background-color:${theme.surface}; border-color:${theme.accent}40;">
-                    ${state.person2.photo ? `
-                      <img src="${escapeHtml(state.person2.photo)}" alt="${escapeHtml(state.person2.shortName)}"
-                        onerror="this.src='https://placehold.co/300x300/e2e8f0/475569?text=Foto'"
-                        class="w-28 h-28 rounded-full object-cover mx-auto border-4 shadow-md" style="border-color:${theme.accent};" />
-                    ` : ''}
-                    <h4 class="inv-font-display text-3xl sm:text-4xl" style="color:${theme.primary};">${escapeHtml(state.person2.shortName)}</h4>
+                  <h4 class="inv-font-display text-3xl sm:text-4xl" style="color:${theme.primary};">${escapeHtml(state.person2.shortName)}</h4>
                     <p class="font-bold text-sm sm:text-base">${escapeHtml(state.person2.fullName)}</p>
                     <p class="text-xs leading-relaxed opacity-75">${escapeHtml(state.person2.parents)}</p>
                   </div>
@@ -2409,36 +2599,9 @@
                 <div class="grid grid-cols-2 gap-3">
                   ${state.gallery.map(img => `
                     <div class="aspect-square rounded-2xl overflow-hidden border shadow-sm" style="border-color:${theme.accent}40;">
-                      <img src="${escapeHtml(img)}" alt="Galeri" loading="lazy"
+                      <img src="${escapeHtml(resolveMediaUrl(img, 'image'))}" alt="Galeri" loading="lazy"
                         onerror="this.src='https://placehold.co/400x400/e2e8f0/64748b?text=Momen'"
                         class="w-full h-full object-cover hover:scale-105 transition duration-500" />
-                    </div>
-                  `).join('')}
-                </div>
-              </section>
-            ` : ''}
-
-            <!-- AMPLOP DIGITAL / KADO CASHLESS -->
-            ${state.gifts && state.gifts.length > 0 ? `
-              <section class="px-5 py-8 max-w-xl mx-auto space-y-5 text-center">
-                <div class="space-y-1">
-                  <h3 class="inv-font-display text-4xl" style="color:${theme.primary};">Amplop Digital</h3>
-                  <p class="text-xs opacity-75">Doa restu Anda merupakan karunia yang sangat berarti bagi kami. Namun jika memberi adalah ungkapan tanda kasih, Anda dapat mengirimkannya melalui:</p>
-                </div>
-                <div class="space-y-3">
-                  ${state.gifts.map(g => `
-                    <div class="p-5 rounded-3xl border shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left" style="background-color:${theme.surface}; border-color:${theme.accent}45;">
-                      <div>
-                        <span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full" style="background-color:${theme.primary}18; color:${theme.primary};">${escapeHtml(g.bank)}</span>
-                        <p class="text-lg font-bold tracking-wider mt-1.5 font-mono">${escapeHtml(g.number)}</p>
-                        <p class="text-xs opacity-75">a.n. ${escapeHtml(g.holder)}</p>
-                      </div>
-                      <button type="button" onclick="copyBankNumber('${escapeHtml(g.number)}')"
-                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition hover:opacity-90 shrink-0"
-                        style="background-color:${theme.primary}; color:#FFFFFF;">
-                        <i data-lucide="copy" class="w-3.5 h-3.5"></i>
-                        <span>Salin Nomor</span>
-                      </button>
                     </div>
                   `).join('')}
                 </div>
@@ -2639,47 +2802,112 @@
     // -----------------------------------------------------------------------
     // 9. PUBLIKASI KE FIREBASE & GENERATOR LINK WHATSAPP TAMU
     // -----------------------------------------------------------------------
+    let standaloneShareHash = '';
+
+    function buildStandaloneUrlWithGuest(guestName = '') {
+      const urlObj = new URL(window.location.href);
+      urlObj.search = guestName ? `?to=${encodeURIComponent(guestName)}` : '';
+      urlObj.hash = standaloneShareHash ? `#d=${standaloneShareHash}` : '';
+      return urlObj.toString();
+    }
+
+    function encodeStandaloneInvitationPayload(invState) {
+      // Salin state ringkas (tanpa file biner besar) agar tautan tetap valid & cepat dibuka dari GitHub Pages
+      const compact = {
+        id: invState.id,
+        eventType: invState.eventType,
+        coverSubtitle: invState.coverSubtitle,
+        coverTitle: invState.coverTitle,
+        openingGreeting: invState.openingGreeting,
+        openingText: invState.openingText,
+        quoteText: invState.quoteText,
+        quoteSource: invState.quoteSource,
+        hasSecondPerson: invState.hasSecondPerson,
+        person1: {
+          ...invState.person1,
+          photo: (invState.person1.photo && !invState.person1.photo.startsWith('data:')) ? resolveMediaUrl(invState.person1.photo, 'image') : ''
+        },
+        person2: {
+          ...invState.person2,
+          photo: (invState.person2.photo && !invState.person2.photo.startsWith('data:')) ? resolveMediaUrl(invState.person2.photo, 'image') : ''
+        },
+        themeId: invState.themeId,
+        fontId: invState.fontId,
+        patternId: invState.patternId,
+        bgImage: (invState.bgImage && !invState.bgImage.startsWith('data:')) ? resolveMediaUrl(invState.bgImage, 'image') : '',
+        bgOverlay: invState.bgOverlay,
+        musicId: invState.musicId,
+        customMusicUrl: invState.customMusicUrl
+          ? (extractYouTubeVideoId(invState.customMusicUrl) ? invState.customMusicUrl.trim() : resolveMediaUrl(invState.customMusicUrl, 'audio'))
+          : '',
+        countdownDate: invState.countdownDate,
+        countdownTime: invState.countdownTime,
+        sessions: invState.sessions,
+        stories: invState.stories,
+        gallery: (invState.gallery || []).filter(g => g && !g.startsWith('data:')).map(g => resolveMediaUrl(g, 'image')),
+        gifts: invState.gifts,
+        enableRsvp: invState.enableRsvp,
+        closingText: invState.closingText,
+        turutMengundang: invState.turutMengundang
+      };
+      return window.LZString ? LZString.compressToEncodedURIComponent(JSON.stringify(compact)) : '';
+    }
+
     window.publishInvitation = async () => {
       const btn = document.getElementById('btn-publish');
       const label = document.getElementById('publish-btn-label');
 
-      if (!window.CloudStore || !window.CloudStore.isReady()) {
-        showToast('Layanan cloud sedang menghubungkan, silakan coba sesaat lagi.', 'error');
-        return;
-      }
-
       btn.disabled = true;
-      label.textContent = 'Menyimpan...';
+      label.textContent = 'Mempublikasikan...';
 
       try {
         if (!state.id) {
           state.id = generateShortId();
         }
-        // Cek ukuran dokumen utama (di luar audio yang sudah dipecah otomatis ke chunk)
-        const stateWithoutAudio = { ...state, uploadedMusicData: '' };
-        const payloadSize = new Blob([JSON.stringify(stateWithoutAudio)]).size;
-        if (payloadSize > 950 * 1024) {
-          showToast('Total ukuran foto galeri/background terlalu besar (>950 KB). Kurangi beberapa foto galeri.', 'error');
-          btn.disabled = false;
-          label.textContent = 'Simpan & Publikasikan';
-          return;
+
+        if (window.CloudStore && window.CloudStore.isReady()) {
+          // Mode Cloud Terintegrasi
+          const stateWithoutAudio = { ...state, uploadedMusicData: '' };
+          const payloadSize = new Blob([JSON.stringify(stateWithoutAudio)]).size;
+          if (payloadSize > 950 * 1024) {
+            showToast('Total ukuran foto galeri/background terlalu besar (>950 KB). Kurangi beberapa foto galeri.', 'error');
+            btn.disabled = false;
+            label.textContent = 'Simpan & Publikasikan';
+            return;
+          }
+          if (state.uploadedMusicData && state.uploadedMusicData.startsWith('data:audio')) {
+            label.textContent = 'Mengunggah Audio...';
+          }
+          await window.CloudStore.saveInvitation(state.id, state);
+          subscribeToRsvps(state.id);
+          standaloneShareHash = '';
+          showToast('Undangan berhasil dipublikasikan ke cloud & siap dibagikan!');
+        } else {
+          // Mode Hosting Statis Mandiri (GitHub Pages / Netlify / Vercel)
+          standaloneShareHash = encodeStandaloneInvitationPayload(state);
+          const hasLocalBinary = Boolean(
+            state.uploadedMusicData ||
+            (state.person1.photo && state.person1.photo.startsWith('data:')) ||
+            (state.person2.photo && state.person2.photo.startsWith('data:')) ||
+            (state.bgImage && state.bgImage.startsWith('data:')) ||
+            (state.gallery || []).some(g => g && g.startsWith('data:'))
+          );
+          if (hasLocalBinary) {
+            showToast('Tautan publik GitHub Pages siap! Catatan: di hosting statis tanpa server, gunakan URL foto/audio agar tampil di HP tamu.');
+          } else {
+            showToast('Undangan berhasil dipublikasikan! Tautan siap dibagikan ke semua orang.');
+          }
         }
-        if (state.uploadedMusicData && state.uploadedMusicData.startsWith('data:audio')) {
-          label.textContent = 'Mengunggah Audio...';
-        }
-        await window.CloudStore.saveInvitation(state.id, state);
-        subscribeToRsvps(state.id);
 
         document.getElementById('published-badge').classList.remove('hidden');
         document.getElementById('btn-open-share').classList.remove('hidden');
         document.getElementById('btn-open-share').classList.add('inline-flex');
         label.textContent = 'Perbarui Undangan';
 
-        showToast('Undangan berhasil dipublikasikan & siap dibagikan!');
         openShareModal();
       } catch (err) {
         console.error(err);
-        showToast('Terjadi kesalahan saat menyimpan undangan.', 'error');
+        showToast('Terjadi kesalahan saat mempublikasikan undangan.', 'error');
         label.textContent = 'Simpan & Publikasikan';
       } finally {
         btn.disabled = false;
@@ -2687,6 +2915,9 @@
     };
 
     function getBaseInvitationUrl() {
+      if (standaloneShareHash) {
+        return buildStandaloneUrlWithGuest('');
+      }
       // Gunakan URL bersih tanpa hash atau query lama agar kompatibel di semua browser & perangkat
       const urlObj = new URL(window.location.href);
       urlObj.search = '';
@@ -2788,7 +3019,9 @@
       if (recipients.length === 0) return;
       const baseUrl = getBaseInvitationUrl();
       const lines = recipients.map((r, idx) => {
-        const link = `${baseUrl}&to=${encodeURIComponent(r.name)}`;
+        const link = standaloneShareHash
+          ? buildStandaloneUrlWithGuest(r.name)
+          : `${baseUrl}&to=${encodeURIComponent(r.name)}`;
         const phoneStr = r.phone ? ` (+${r.phone})` : '';
         return `${idx + 1}. ${r.name}${phoneStr}\n   ${link}`;
       });
@@ -2941,7 +3174,9 @@
 
     function buildWaDirectUrl(recipient, template, baseUrl) {
       // Gunakan encodeURIComponent standar agar kompatibel di WhatsApp Android, iOS, Web & Desktop
-      const personalLink = `${baseUrl}&to=${encodeURIComponent(recipient.name.trim())}`;
+      const personalLink = standaloneShareHash
+        ? buildStandaloneUrlWithGuest(recipient.name.trim())
+        : `${baseUrl}&to=${encodeURIComponent(recipient.name.trim())}`;
       const messageText = template
         .replace(/\{NAMA_TAMU\}/g, recipient.name.trim())
         .replace(/\{LINK_UNDANGAN\}/g, personalLink);

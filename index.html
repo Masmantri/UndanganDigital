@@ -1748,16 +1748,47 @@
     // -----------------------------------------------------------------------
     function getPublicCleanBaseUrl() {
       const urlObj = new URL(window.location.href);
+      // Jika berjalan dari blob: origin di preview, gunakan origin induk atau fallback aman
+      if (urlObj.protocol === 'blob:') {
+        return `${window.location.origin}/`;
+      }
       urlObj.search = '';
       urlObj.hash = '';
-      // Hapus index.html di akhir path agar URL tampil ringkas
       urlObj.pathname = urlObj.pathname.replace(/\/index\.html$/i, '/');
       return urlObj.toString();
     }
 
+    // Penyimpanan Cloud Ringan Otomatis untuk Hosting Statis (GitHub Pages) agar URL hanya ?id=xxxx&to=Nama
+    const PublicJsonBin = {
+      async save(id, payloadObj) {
+        // Menggunakan npoint / jsonblob / kvdb publik gratis tanpa registrasi sebagai fallback statis
+        const cleanPayload = { ...payloadObj, uploadedMusicData: '' };
+        const res = await fetch('https://jsonblob.com/api/jsonBlob', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify(cleanPayload)
+        });
+        if (!res.ok) throw new Error('Gagal menyimpan ke cloud publik');
+        const locationHeader = res.headers.get('Location') || res.headers.get('location') || '';
+        const blobId = locationHeader.split('/').filter(Boolean).pop();
+        if (!blobId) throw new Error('ID publik tidak ditemukan');
+        return blobId;
+      },
+      async load(blobId) {
+        if (!blobId) return null;
+        const res = await fetch(`https://jsonblob.com/api/jsonBlob/${encodeURIComponent(blobId)}`, {
+          headers: { 'Accept': 'application/json' }
+        });
+        if (!res.ok) return null;
+        return await res.json();
+      }
+    };
+
     function saveInvitationToBrowserBackup(id, invData) {
       try {
-        // Gunakan URL lengkap https:// agar valid meskipun halaman berjalan dari blob: origin
         const cacheUrl = `https://nusainvite.local/inv-${encodeURIComponent(id)}`;
         const payload = JSON.stringify({ ...invData, uploadedMusicData: '' });
         if ('caches' in window) {
@@ -1780,129 +1811,12 @@
       return null;
     }
 
-    // Pengkodean super-ringkas untuk URL mandiri (menggunakan array indeks tanpa nama properti panjang)
-    function encodeUltraCompactHash(invState) {
-      const defaults = getDefaultState();
-      const packed = [
-        invState.id || '',
-        invState.eventType !== defaults.eventType ? invState.eventType : '',
-        invState.coverSubtitle,
-        invState.coverTitle,
-        invState.openingGreeting,
-        invState.openingText,
-        invState.quoteText,
-        invState.quoteSource,
-        invState.hasSecondPerson ? 1 : 0,
-        [
-          invState.person1.shortName,
-          invState.person1.fullName,
-          invState.person1.parents,
-          (invState.person1.photo && !invState.person1.photo.startsWith('data:')) ? invState.person1.photo : ''
-        ],
-        invState.hasSecondPerson ? [
-          invState.person2.shortName,
-          invState.person2.fullName,
-          invState.person2.parents,
-          (invState.person2.photo && !invState.person2.photo.startsWith('data:')) ? invState.person2.photo : ''
-        ] : [],
-        invState.themeId,
-        invState.fontId,
-        invState.patternId,
-        (invState.bgImage && !invState.bgImage.startsWith('data:')) ? invState.bgImage : '',
-        invState.bgOverlay,
-        invState.musicId,
-        invState.customMusicUrl || '',
-        invState.countdownDate,
-        invState.countdownTime,
-        (invState.sessions || []).map(s => [s.title, s.date, s.time, s.venue, s.address, s.mapsUrl]),
-        (invState.stories || []).map(st => [st.year, st.title, st.desc]),
-        (invState.gallery || []).filter(g => g && !g.startsWith('data:')),
-        (invState.gifts || []).map(g => [g.bank, g.number, g.holder]),
-        invState.enableRsvp ? 1 : 0,
-        invState.closingText,
-        invState.turutMengundang
-      ];
-      return window.LZString ? LZString.compressToEncodedURIComponent(JSON.stringify(packed)) : '';
-    }
-
-    function decodeUltraCompactHash(hashStr) {
-      if (!window.LZString || !hashStr) return null;
-      const raw = LZString.decompressFromEncodedURIComponent(hashStr);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      // Mendukung format array super-ringkas (#u=) maupun format objek lama (#d=)
-      if (!Array.isArray(parsed)) return parsed;
-      const defaults = getDefaultState();
-      return {
-        id: parsed[0] || 'shared',
-        eventType: parsed[1] || defaults.eventType,
-        coverSubtitle: parsed[2] || '',
-        coverTitle: parsed[3] || '',
-        openingGreeting: parsed[4] || '',
-        openingText: parsed[5] || '',
-        quoteText: parsed[6] || '',
-        quoteSource: parsed[7] || '',
-        hasSecondPerson: Boolean(parsed[8]),
-        person1: {
-          shortName: parsed[9]?.[0] || '',
-          fullName: parsed[9]?.[1] || '',
-          parents: parsed[9]?.[2] || '',
-          photo: parsed[9]?.[3] || ''
-        },
-        person2: {
-          shortName: parsed[10]?.[0] || '',
-          fullName: parsed[10]?.[1] || '',
-          parents: parsed[10]?.[2] || '',
-          photo: parsed[10]?.[3] || ''
-        },
-        themeId: parsed[11] || defaults.themeId,
-        fontId: parsed[12] || defaults.fontId,
-        patternId: parsed[13] || defaults.patternId,
-        bgImage: parsed[14] || '',
-        bgOverlay: parsed[15] ?? 45,
-        musicId: parsed[16] || defaults.musicId,
-        customMusicUrl: parsed[17] || '',
-        countdownDate: parsed[18] || defaults.countdownDate,
-        countdownTime: parsed[19] || defaults.countdownTime,
-        sessions: Array.isArray(parsed[20]) ? parsed[20].map(s => ({
-          title: s[0] || '', date: s[1] || '', time: s[2] || '', venue: s[3] || '', address: s[4] || '', mapsUrl: s[5] || ''
-        })) : [],
-        stories: Array.isArray(parsed[21]) ? parsed[21].map(st => ({
-          year: st[0] || '', title: st[1] || '', desc: st[2] || ''
-        })) : [],
-        gallery: Array.isArray(parsed[22]) ? parsed[22] : [],
-        gifts: Array.isArray(parsed[23]) ? parsed[23].map(g => ({
-          bank: g[0] || '', number: g[1] || '', holder: g[2] || ''
-        })) : [],
-        enableRsvp: Boolean(parsed[24]),
-        closingText: parsed[25] || '',
-        turutMengundang: parsed[26] || ''
-      };
-    }
-
     window.bootApp = async function () {
       const urlParams = new URLSearchParams(window.location.search);
       let invId = urlParams.get('id') || urlParams.get('v');
+      const binId = urlParams.get('b');
 
-      // Cek juga hash format #u=xxx (ultra ringkas), #d=xxx, atau #undangan/xxx
-      let embeddedPayload = null;
-      if (window.location.hash.startsWith('#u=')) {
-        try {
-          const compressed = window.location.hash.slice(3).split('&')[0];
-          embeddedPayload = decodeUltraCompactHash(compressed);
-          if (embeddedPayload) invId = embeddedPayload.id || 'shared';
-        } catch (e) {
-          console.warn('Gagal membaca payload ringkas:', e);
-        }
-      } else if (window.location.hash.startsWith('#d=')) {
-        try {
-          const compressed = window.location.hash.slice(3).split('&')[0];
-          embeddedPayload = decodeUltraCompactHash(compressed);
-          if (embeddedPayload) invId = embeddedPayload.id || 'shared';
-        } catch (e) {
-          console.warn('Gagal membaca payload URL:', e);
-        }
-      } else if (!invId && window.location.hash.startsWith('#undangan/')) {
+      if (!invId && window.location.hash.startsWith('#undangan/')) {
         invId = window.location.hash.replace('#undangan/', '').split('?')[0].trim();
       }
 
@@ -1911,10 +1825,10 @@
         guestTargetName = decodeURIComponent(toParam.replace(/\+/g, ' '));
       }
 
-      // Jika ada parameter id, v, to, atau hash undangan -> KUNCI PENUH KE MODE PENERIMA (READ-ONLY)
-      if (invId || embeddedPayload || toParam) {
+      // Jika ada parameter id, b, v, atau to -> KUNCI PENUH KE MODE PENERIMA (READ-ONLY)
+      if (invId || binId || toParam) {
         isGuestMode = true;
-        // Hapus total elemen Studio Editor dari DOM agar penerima tidak bisa mengakses maupun mengeditnya
+        // Hapus total elemen Studio Editor & Modal Bagikan dari DOM agar penerima tidak bisa mengakses maupun mengeditnya
         const studioEl = document.getElementById('studio-root');
         if (studioEl) studioEl.remove();
         const shareModalEl = document.getElementById('share-modal');
@@ -1922,21 +1836,24 @@
 
         document.getElementById('loader-text').textContent = 'Memuat Undangan Digital...';
 
-        let loaded = embeddedPayload;
-        if (!loaded && invId && window.CloudStore && window.CloudStore.isReady()) {
+        let loaded = null;
+        if (invId && window.CloudStore && window.CloudStore.isReady()) {
           loaded = await window.CloudStore.loadInvitation(invId);
+        }
+        if (!loaded && binId) {
+          loaded = await PublicJsonBin.load(binId);
         }
         if (!loaded && invId) {
           loaded = await loadInvitationFromBrowserBackup(invId);
         }
 
         if (loaded) {
-          state = { ...getDefaultState(), ...loaded, id: invId || loaded.id || 'guest' };
+          state = { ...getDefaultState(), ...loaded, id: invId || binId || loaded.id || 'guest' };
           if (state.id && window.CloudStore && window.CloudStore.isReady()) {
             subscribeToRsvps(state.id);
           }
         } else {
-          renderNotFoundGuestView(invId || '');
+          renderNotFoundGuestView(invId || binId || '');
           hideLoader();
           return;
         }
@@ -2946,18 +2863,7 @@
     // -----------------------------------------------------------------------
     // 9. PUBLIKASI KE FIREBASE & GENERATOR LINK WHATSAPP TAMU
     // -----------------------------------------------------------------------
-    let standaloneShareHash = '';
-
-    function buildStandaloneUrlWithGuest(guestName = '') {
-      const cleanBase = getPublicCleanBaseUrl();
-      const queryPart = guestName ? `?to=${encodeURIComponent(guestName)}` : '';
-      const hashPart = standaloneShareHash ? `#u=${standaloneShareHash}` : '';
-      return `${cleanBase}${queryPart}${hashPart}`;
-    }
-
-    function encodeStandaloneInvitationPayload(invState) {
-      return encodeUltraCompactHash(invState);
-    }
+    let publishedPublicBinId = '';
 
     window.publishInvitation = async () => {
       const btn = document.getElementById('btn-publish');
@@ -2987,23 +2893,18 @@
           await window.CloudStore.saveInvitation(state.id, state);
           saveInvitationToBrowserBackup(state.id, state);
           subscribeToRsvps(state.id);
-          standaloneShareHash = '';
+          publishedPublicBinId = '';
           showToast('Undangan berhasil dipublikasikan! Tautan pendek siap dibagikan.');
         } else {
-          // Mode Hosting Statis Mandiri (GitHub Pages / Netlify / Vercel)
+          // Mode Hosting Statis Mandiri (GitHub Pages) -> Simpan ke Cloud Ringan Publik (ID singkat tanpa hash panjang)
           saveInvitationToBrowserBackup(state.id, state);
-          standaloneShareHash = encodeStandaloneInvitationPayload(state);
-          const hasLocalBinary = Boolean(
-            state.uploadedMusicData ||
-            (state.person1.photo && state.person1.photo.startsWith('data:')) ||
-            (state.person2.photo && state.person2.photo.startsWith('data:')) ||
-            (state.bgImage && state.bgImage.startsWith('data:')) ||
-            (state.gallery || []).some(g => g && g.startsWith('data:'))
-          );
-          if (hasLocalBinary) {
-            showToast('Tautan publik siap! Catatan: di GitHub Pages, gunakan URL foto/YouTube/MP3 agar tampil di HP tamu.');
-          } else {
-            showToast('Undangan berhasil dipublikasikan! Tautan siap dibagikan ke semua orang.');
+          try {
+            publishedPublicBinId = await PublicJsonBin.save(state.id, state);
+            showToast('Undangan berhasil dipublikasikan! Tautan ringkas siap dibagikan ke semua orang.');
+          } catch (cloudErr) {
+            console.warn('Fallback ke cache lokal:', cloudErr);
+            publishedPublicBinId = '';
+            showToast('Undangan disimpan! Pastikan koneksi internet aktif agar tautan publik dapat diakses lintas perangkat.', 'error');
           }
         }
 
@@ -3023,11 +2924,10 @@
     };
 
     function getBaseInvitationUrl() {
-      if (standaloneShareHash) {
-        return buildStandaloneUrlWithGuest('');
-      }
-      // URL ringkas (?id=xxxxxxxx) tanpa index.html
       const cleanBase = getPublicCleanBaseUrl();
+      if (publishedPublicBinId) {
+        return `${cleanBase}?b=${encodeURIComponent(publishedPublicBinId)}`;
+      }
       return `${cleanBase}?id=${encodeURIComponent(state.id || 'preview')}`;
     }
 
@@ -3124,9 +3024,7 @@
       if (recipients.length === 0) return;
       const baseUrl = getBaseInvitationUrl();
       const lines = recipients.map((r, idx) => {
-        const link = standaloneShareHash
-          ? buildStandaloneUrlWithGuest(r.name)
-          : `${baseUrl}&to=${encodeURIComponent(r.name)}`;
+        const link = `${baseUrl}&to=${encodeURIComponent(r.name)}`;
         const phoneStr = r.phone ? ` (+${r.phone})` : '';
         return `${idx + 1}. ${r.name}${phoneStr}\n   ${link}`;
       });
@@ -3278,10 +3176,8 @@
     };
 
     function buildWaDirectUrl(recipient, template, baseUrl) {
-      // Gunakan encodeURIComponent standar agar kompatibel di WhatsApp Android, iOS, Web & Desktop
-      const personalLink = standaloneShareHash
-        ? buildStandaloneUrlWithGuest(recipient.name.trim())
-        : `${baseUrl}&to=${encodeURIComponent(recipient.name.trim())}`;
+      // Tautan bersih & pendek tanpa hash panjang di belakang nama tamu
+      const personalLink = `${baseUrl}&to=${encodeURIComponent(recipient.name.trim())}`;
       const messageText = template
         .replace(/\{NAMA_TAMU\}/g, recipient.name.trim())
         .replace(/\{LINK_UNDANGAN\}/g, personalLink);

@@ -1701,26 +1701,32 @@
 
     function syncMediaInputsUI() {
       // Sync Mempelai 1 & 2
-      [1, 2].forEach(num => {
-        const p = num === 1 ? state.person1 : state.person2;
-        const thumb = document.getElementById(`preview-thumb-person${num}`);
-        const urlInput = document.getElementById(`input-url-person${num}`);
-        if (thumb) {
-          thumb.src = p.photo || `https://placehold.co/100x100/e2e8f0/64748b?text=Foto+${num}`;
-        }
-        if (urlInput) {
-          urlInput.value = (p.photo && !p.photo.startsWith('data:')) ? p.photo : '';
-        }
-      });
+      const p1Thumb = document.getElementById('preview-thumb-person1');
+      if (p1Thumb) {
+        p1Thumb.src = resolveMediaUrl(state.person1.photo, 'image') || 'https://placehold.co/100x100/e2e8f0/64748b?text=Foto+1';
+      }
+      const p1Url = document.getElementById('input-url-person1');
+      if (p1Url) {
+        p1Url.value = (state.person1.photo && !state.person1.photo.startsWith('data:')) ? state.person1.photo : '';
+      }
+
+      const p2Thumb = document.getElementById('preview-thumb-person2');
+      if (p2Thumb) {
+        p2Thumb.src = resolveMediaUrl(state.person2.photo, 'image') || 'https://placehold.co/100x100/e2e8f0/64748b?text=Foto+2';
+      }
+      const p2Url = document.getElementById('input-url-person2');
+      if (p2Url) {
+        p2Url.value = (state.person2.photo && !state.person2.photo.startsWith('data:')) ? state.person2.photo : '';
+      }
 
       // Sync Background
       const bgThumb = document.getElementById('preview-thumb-bg');
-      const bgUrlInput = document.getElementById('input-url-bg');
       if (bgThumb) {
-        bgThumb.src = state.bgImage || 'https://placehold.co/120x120/e2e8f0/64748b?text=No+BG';
+        bgThumb.src = resolveMediaUrl(state.bgImage, 'image') || 'https://placehold.co/120x120/e2e8f0/64748b?text=No+BG';
       }
-      if (bgUrlInput) {
-        bgUrlInput.value = (state.bgImage && !state.bgImage.startsWith('data:')) ? state.bgImage : '';
+      const bgUrl = document.getElementById('input-url-bg');
+      if (bgUrl) {
+        bgUrl.value = (state.bgImage && !state.bgImage.startsWith('data:')) ? state.bgImage : '';
       }
 
       // Sync Musik
@@ -1730,79 +1736,127 @@
       const musicUrlInput = document.getElementById('input-url-music');
       const ytBadge = document.getElementById('yt-url-badge');
 
-      if (state.uploadedMusicData) {
-        if (musicBadge) musicBadge.classList.remove('hidden');
-        if (clearMusicBtn) clearMusicBtn.classList.remove('hidden');
-        if (musicNameEl) musicNameEl.textContent = state.uploadedMusicName || 'Audio Terunggah';
-      } else {
-        if (musicBadge) musicBadge.classList.add('hidden');
-        if (clearMusicBtn) clearMusicBtn.classList.add('hidden');
+      const hasUploaded = Boolean(state.uploadedMusicData && state.uploadedMusicData.startsWith('data:audio'));
+      if (musicBadge) musicBadge.classList.toggle('hidden', !hasUploaded);
+      if (clearMusicBtn) clearMusicBtn.classList.toggle('hidden', !hasUploaded);
+      if (musicNameEl && hasUploaded) {
+        musicNameEl.textContent = state.uploadedMusicName || 'Audio Terunggah';
       }
       if (musicUrlInput) {
         musicUrlInput.value = state.customMusicUrl || '';
       }
       if (ytBadge) {
-        const hasYt = Boolean(extractYouTubeVideoId(state.customMusicUrl));
-        ytBadge.classList.toggle('hidden', !hasYt);
-        ytBadge.classList.toggle('flex', hasYt);
+        const isYt = Boolean(extractYouTubeVideoId(state.customMusicUrl));
+        ytBadge.classList.toggle('hidden', !isYt);
+        ytBadge.classList.toggle('flex', isYt);
       }
     }
 
     function generateShortId() {
-      const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-      let result = '';
+      const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+      let out = '';
       for (let i = 0; i < 8; i++) {
-        result += chars.charAt(Math.floor(Math.random() * chars.length));
+        out += chars.charAt(Math.floor(Math.random() * chars.length));
       }
-      return result;
+      return out;
     }
 
-    // -----------------------------------------------------------------------
-    // 5. BOOTSTRAP APLIKASI: DETEKSI MODE TAMU (?id=...) VS STUDIO EDITOR
-    // -----------------------------------------------------------------------
     function getPublicCleanBaseUrl() {
-      const urlObj = new URL(window.location.href);
-      // Jika berjalan dari blob: origin di preview, gunakan origin induk atau fallback aman
-      if (urlObj.protocol === 'blob:') {
-        return `${window.location.origin}/`;
+      let cleanPath = window.location.pathname || '/';
+      if (cleanPath.endsWith('/index.html')) {
+        cleanPath = cleanPath.slice(0, -10);
       }
-      urlObj.search = '';
-      urlObj.hash = '';
-      urlObj.pathname = urlObj.pathname.replace(/\/index\.html$/i, '/');
-      return urlObj.toString();
+      if (!cleanPath.endsWith('/')) {
+        cleanPath += '/';
+      }
+      return `${window.location.origin}${cleanPath}`;
     }
 
-    // Penyimpanan Cloud Ringan Otomatis untuk Hosting Statis (GitHub Pages) agar URL hanya ?id=xxxx&to=Nama
-    const PublicJsonBin = {
+    // Penyimpanan Cloud Ringan Otomatis untuk Hosting Statis (GitHub Pages) agar URL hanya ?k=xxxx&to=Nama
+    const PublicCloudRelay = {
+      // Gunakan kvdb.io public bucket (ramah CORS penuh di browser & GitHub Pages, tanpa masalah header Location)
+      bucketUrl: 'https://kvdb.io/A2k9mN7xPqR4vL8wZ3jY5t',
       async save(id, payloadObj) {
-        // Pastikan link YouTube yang tersimpan hanya berupa ID singkat (youtu.be/{ID}) tanpa parameter pelacakan panjang
         const ytId = extractYouTubeVideoId(payloadObj.customMusicUrl);
+        // Optimasi ukuran payload agar selalu sukses disimpan ke cloud publik
+        const stripOversizedDataUri = (val, maxLen = 45000) => {
+          if (typeof val === 'string' && val.startsWith('data:') && val.length > maxLen) {
+            return '';
+          }
+          return val || '';
+        };
+
         const cleanPayload = {
           ...payloadObj,
+          id,
+          bgImage: stripOversizedDataUri(payloadObj.bgImage, 60000),
+          person1: {
+            ...payloadObj.person1,
+            photo: stripOversizedDataUri(payloadObj.person1?.photo, 50000)
+          },
+          person2: {
+            ...payloadObj.person2,
+            photo: stripOversizedDataUri(payloadObj.person2?.photo, 50000)
+          },
+          gallery: Array.isArray(payloadObj.gallery)
+            ? payloadObj.gallery.map(img => stripOversizedDataUri(img, 45000)).filter(Boolean)
+            : [],
           customMusicUrl: ytId ? `https://youtu.be/${ytId}` : (payloadObj.customMusicUrl || ''),
           uploadedMusicData: ''
         };
-        const res = await fetch('https://jsonblob.com/api/jsonBlob', {
+
+        const bodyStr = JSON.stringify(cleanPayload);
+
+        // 1. Simpan ke kvdb.io dengan key = id singkat (GET/POST lintas origin selalu diizinkan)
+        try {
+          const res = await fetch(`${this.bucketUrl}/${encodeURIComponent(id)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+            body: bodyStr
+          });
+          if (res.ok) {
+            return { provider: 'k', key: id };
+          }
+        } catch (e) {
+          console.warn('Primary cloud relay gagal, mencoba cadangan...', e);
+        }
+
+        // 2. Cadangan: api.npoint.io
+        const resNpoint = await fetch('https://api.npoint.io/', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
-          },
-          body: JSON.stringify(cleanPayload)
+          headers: { 'Content-Type': 'application/json' },
+          body: bodyStr
         });
-        if (!res.ok) throw new Error('Gagal menyimpan ke cloud publik');
-        const locationHeader = res.headers.get('Location') || res.headers.get('location') || '';
-        const blobId = locationHeader.split('/').filter(Boolean).pop();
-        if (!blobId) throw new Error('ID publik tidak ditemukan');
-        return blobId;
+        if (!resNpoint.ok) throw new Error('Gagal menyimpan ke cloud publik');
+        const npointJson = await resNpoint.json();
+        const binKey = npointJson.id || (npointJson.uri ? npointJson.uri.split('/').pop() : '');
+        if (!binKey) throw new Error('Kunci publik tidak ditemukan');
+        return { provider: 'n', key: binKey };
       },
-      async load(blobId) {
-        if (!blobId) return null;
-        const res = await fetch(`https://jsonblob.com/api/jsonBlob/${encodeURIComponent(blobId)}`, {
-          headers: { 'Accept': 'application/json' }
-        });
-        if (!res.ok) return null;
-        return await res.json();
+      async load(provider, key) {
+        if (!key) return null;
+        try {
+          if (provider === 'k') {
+            const res = await fetch(`${this.bucketUrl}/${encodeURIComponent(key)}`);
+            if (!res.ok) return null;
+            return await res.json();
+          }
+          if (provider === 'n') {
+            const res = await fetch(`https://api.npoint.io/${encodeURIComponent(key)}`);
+            if (!res.ok) return null;
+            return await res.json();
+          }
+          if (provider === 'b') {
+            const res = await fetch(`https://jsonblob.com/api/jsonBlob/${encodeURIComponent(key)}`, {
+              headers: { 'Accept': 'application/json' }
+            });
+            if (!res.ok) return null;
+            return await res.json();
+          }
+        } catch (err) {
+          console.warn('Gagal memuat dari cloud relay:', err);
+        }
+        return null;
       }
     };
 
@@ -1833,6 +1887,8 @@
     window.bootApp = async function () {
       const urlParams = new URLSearchParams(window.location.search);
       let invId = urlParams.get('id') || urlParams.get('v');
+      const kvKey = urlParams.get('k');
+      const npointKey = urlParams.get('n');
       const binId = urlParams.get('b');
 
       if (!invId && window.location.hash.startsWith('#undangan/')) {
@@ -1844,8 +1900,8 @@
         guestTargetName = decodeURIComponent(toParam.replace(/\+/g, ' '));
       }
 
-      // Jika ada parameter id, b, v, atau to -> KUNCI PENUH KE MODE PENERIMA (READ-ONLY)
-      if (invId || binId || toParam) {
+      // Jika ada parameter id, k, n, b, v, atau to -> KUNCI PENUH KE MODE PENERIMA (READ-ONLY)
+      if (invId || kvKey || npointKey || binId || toParam) {
         isGuestMode = true;
         // Hapus total elemen Studio Editor & Modal Bagikan dari DOM agar penerima tidak bisa mengakses maupun mengeditnya
         const studioEl = document.getElementById('studio-root');
@@ -1856,23 +1912,38 @@
         document.getElementById('loader-text').textContent = 'Memuat Undangan Digital...';
 
         let loaded = null;
+        const activeId = kvKey || npointKey || binId || invId;
+
         if (invId && window.CloudStore && window.CloudStore.isReady()) {
           loaded = await window.CloudStore.loadInvitation(invId);
         }
-        if (!loaded && binId) {
-          loaded = await PublicJsonBin.load(binId);
+        if (!loaded && kvKey) {
+          loaded = await PublicCloudRelay.load('k', kvKey);
         }
+        if (!loaded && npointKey) {
+          loaded = await PublicCloudRelay.load('n', npointKey);
+        }
+        if (!loaded && binId) {
+          loaded = await PublicCloudRelay.load('b', binId);
+        }
+        // Coba cari juga di kvdb berdasarkan parameter ?id= jika sebelumnya dipublikasikan lewat GitHub Pages
         if (!loaded && invId) {
-          loaded = await loadInvitationFromBrowserBackup(invId);
+          loaded = await PublicCloudRelay.load('k', invId);
+        }
+        if (!loaded && activeId) {
+          loaded = await loadInvitationFromBrowserBackup(activeId);
         }
 
         if (loaded) {
-          state = { ...getDefaultState(), ...loaded, id: invId || binId || loaded.id || 'guest' };
+          state = { ...getDefaultState(), ...loaded, id: activeId || loaded.id || 'guest' };
           if (state.id && window.CloudStore && window.CloudStore.isReady()) {
             subscribeToRsvps(state.id);
           }
+        } else if (toParam && !invId && !kvKey && !npointKey && !binId) {
+          // Jika tautan hanya berisi ?to=Nama+Tamu tanpa ID, tetap tampilkan template default secara elegan
+          state = { ...getDefaultState(), id: 'guest' };
         } else {
-          renderNotFoundGuestView(invId || binId || '');
+          renderNotFoundGuestView(activeId || '');
           hideLoader();
           return;
         }
@@ -2885,7 +2956,7 @@
     // -----------------------------------------------------------------------
     // 9. PUBLIKASI KE FIREBASE & GENERATOR LINK WHATSAPP TAMU
     // -----------------------------------------------------------------------
-    let publishedPublicBinId = '';
+    let publishedPublicRef = null; // { provider: 'k' | 'n', key: string }
 
     window.publishInvitation = async () => {
       const btn = document.getElementById('btn-publish');
@@ -2915,18 +2986,21 @@
           await window.CloudStore.saveInvitation(state.id, state);
           saveInvitationToBrowserBackup(state.id, state);
           subscribeToRsvps(state.id);
-          publishedPublicBinId = '';
+          publishedPublicRef = null;
           showToast('Undangan berhasil dipublikasikan! Tautan pendek siap dibagikan.');
         } else {
-          // Mode Hosting Statis Mandiri (GitHub Pages) -> Simpan ke Cloud Ringan Publik (ID singkat tanpa hash panjang)
+          // Mode Hosting Statis Mandiri (GitHub Pages) -> Simpan ke Cloud Relay Ramah-CORS
           saveInvitationToBrowserBackup(state.id, state);
           try {
-            publishedPublicBinId = await PublicJsonBin.save(state.id, state);
-            showToast('Undangan berhasil dipublikasikan! Tautan ringkas siap dibagikan ke semua orang.');
+            publishedPublicRef = await PublicCloudRelay.save(state.id, state);
+            showToast('Undangan berhasil dipublikasikan! Tautan pendek siap dibuka di semua HP.');
           } catch (cloudErr) {
             console.warn('Fallback ke cache lokal:', cloudErr);
-            publishedPublicBinId = '';
-            showToast('Undangan disimpan! Pastikan koneksi internet aktif agar tautan publik dapat diakses lintas perangkat.', 'error');
+            publishedPublicRef = null;
+            showToast('Gagal terhubung ke server publik. Periksa koneksi internet Anda lalu klik Simpan & Publikasikan ulang.', 'error');
+            btn.disabled = false;
+            label.textContent = 'Simpan & Publikasikan';
+            return;
           }
         }
 
@@ -2947,8 +3021,8 @@
 
     function getBaseInvitationUrl() {
       const cleanBase = getPublicCleanBaseUrl();
-      if (publishedPublicBinId) {
-        return `${cleanBase}?b=${encodeURIComponent(publishedPublicBinId)}`;
+      if (publishedPublicRef && publishedPublicRef.key) {
+        return `${cleanBase}?${publishedPublicRef.provider}=${encodeURIComponent(publishedPublicRef.key)}`;
       }
       return `${cleanBase}?id=${encodeURIComponent(state.id || 'preview')}`;
     }

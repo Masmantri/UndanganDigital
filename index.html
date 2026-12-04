@@ -1090,7 +1090,6 @@
         /drive\.google\.com\/uc\?(?:export=[^&]+&)?id=([a-zA-Z0-9_-]+)/,
         /lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/
       ];
-
       let fileId = null;
       for (const regex of patterns) {
         const match = trimmed.match(regex);
@@ -1100,14 +1099,24 @@
         }
       }
 
-      if (!fileId) return trimmed;
+      if (!fileId) {
+        // Bersihkan parameter pelacakan panjang (?usp=..., &utm_..., dll) agar URL foto/audio tetap ringkas
+        try {
+          const parsedUrl = new URL(trimmed);
+          const trackingParams = ['usp', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'fbclid', 'gclid', 'si'];
+          trackingParams.forEach(p => parsedUrl.searchParams.delete(p));
+          return parsedUrl.toString();
+        } catch (e) {
+          return trimmed;
+        }
+      }
 
       if (type === 'audio') {
         // Endpoint streaming langsung audio MP3/M4A dari Google Drive
         return `https://docs.google.com/uc?export=open&id=${fileId}`;
       }
-      // Endpoint gambar resolusi tinggi Google Drive yang bebas blokir hotlink
-      return `https://lh3.googleusercontent.com/d/${fileId}=w1600`;
+      // Endpoint gambar resolusi tinggi Google Drive yang ringkas
+      return `https://lh3.googleusercontent.com/d/${fileId}=w1200`;
     }
 
     // Ekstrak Video ID dari link YouTube / YouTube Music / YouTube Shorts / youtu.be
@@ -1562,6 +1571,10 @@
       const target = personNum === 1 ? state.person1 : state.person2;
       const resolved = resolveMediaUrl(url, 'image');
       target.photo = resolved;
+      const urlInput = document.getElementById(`input-url-person${personNum}`);
+      if (urlInput && resolved && urlInput.value !== resolved) {
+        urlInput.value = resolved;
+      }
       const thumb = document.getElementById(`preview-thumb-person${personNum}`);
       if (thumb) thumb.src = resolved || `https://placehold.co/100x100/e2e8f0/64748b?text=Foto+${personNum}`;
       renderInvitationView('studio');
@@ -1635,7 +1648,8 @@
     window.handleCustomMusicUrl = (url) => {
       const trimmed = (url || '').trim();
       const ytId = extractYouTubeVideoId(trimmed);
-      state.customMusicUrl = ytId ? trimmed : resolveMediaUrl(trimmed, 'audio');
+      // Otomatis persingkat URL YouTube yang panjang (&si=..., &list=..., dll) menjadi https://youtu.be/{ID}
+      state.customMusicUrl = ytId ? `https://youtu.be/${ytId}` : resolveMediaUrl(trimmed, 'audio');
 
       if (state.customMusicUrl) {
         state.uploadedMusicData = '';
@@ -1761,8 +1775,13 @@
     // Penyimpanan Cloud Ringan Otomatis untuk Hosting Statis (GitHub Pages) agar URL hanya ?id=xxxx&to=Nama
     const PublicJsonBin = {
       async save(id, payloadObj) {
-        // Menggunakan npoint / jsonblob / kvdb publik gratis tanpa registrasi sebagai fallback statis
-        const cleanPayload = { ...payloadObj, uploadedMusicData: '' };
+        // Pastikan link YouTube yang tersimpan hanya berupa ID singkat (youtu.be/{ID}) tanpa parameter pelacakan panjang
+        const ytId = extractYouTubeVideoId(payloadObj.customMusicUrl);
+        const cleanPayload = {
+          ...payloadObj,
+          customMusicUrl: ytId ? `https://youtu.be/${ytId}` : (payloadObj.customMusicUrl || ''),
+          uploadedMusicData: ''
+        };
         const res = await fetch('https://jsonblob.com/api/jsonBlob', {
           method: 'POST',
           headers: {
@@ -2186,7 +2205,8 @@
     };
 
     window.setQuickBg = (url) => {
-      state.bgImage = resolveMediaUrl(url, 'image');
+      const resolved = resolveMediaUrl(url, 'image');
+      state.bgImage = resolved;
       syncMediaInputsUI();
       renderInvitationView('studio');
     };
@@ -2386,7 +2406,9 @@
     };
 
     window.updateGalleryPhoto = (idx, val) => {
-      state.gallery[idx] = resolveMediaUrl(val, 'image');
+      const resolved = resolveMediaUrl(val, 'image');
+      state.gallery[idx] = resolved;
+      renderGalleryEditor();
       renderInvitationView('studio');
     };
 
@@ -3142,26 +3164,22 @@
       document.getElementById('bulk-wa-import-box').classList.add('hidden');
       generateGuestLinks();
       syncWaRecipientsToCloud();
-      showToast(`${added} penerima WhatsApp berhasil disinkronkan!`);
+      showToast(`${added} penerima berhasil ditambahkan ke daftar!`);
     };
 
-    // Ambil Kontak Langsung dari Buku Telepon HP (Contact Picker API)
     window.pickPhoneContacts = async () => {
       if (!('contacts' in navigator && 'ContactsManager' in window)) {
-        showToast('Fitur ambil kontak otomatis didukung di browser HP (Chrome Android / Safari). Gunakan Impor Massal di desktop.', 'error');
-        toggleBulkWaImport();
+        showToast('Fitur pilih kontak otomatis hanya didukung di browser HP (Chrome Android / Safari iOS). Gunakan Impor Massal.', 'error');
         return;
       }
       try {
         const contacts = await navigator.contacts.select(['name', 'tel'], { multiple: true });
         if (!contacts || contacts.length === 0) return;
-
         if (!Array.isArray(state.waRecipients)) state.waRecipients = [];
         let imported = 0;
         contacts.forEach(c => {
           const name = (c.name && c.name[0]) ? c.name[0].trim() : '';
-          const rawTel = (c.tel && c.tel[0]) ? c.tel[0] : '';
-          const phone = normalizeWhatsAppPhone(rawTel);
+          const phone = (c.tel && c.tel[0]) ? normalizeWhatsAppPhone(c.tel[0]) : '';
           if (name) {
             state.waRecipients.push({ name, phone, sent: false });
             imported++;
@@ -3173,6 +3191,16 @@
       } catch (err) {
         console.warn('Contact picker dibatalkan:', err);
       }
+    };
+
+    window.resetAllWaSentStatus = () => {
+      if (!Array.isArray(state.waRecipients) || state.waRecipients.length === 0) return;
+      state.waRecipients.forEach(r => { r.sent = false; });
+      broadcastCursorIndex = 0;
+      generateGuestLinks();
+      renderBroadcastPanel();
+      syncWaRecipientsToCloud();
+      showToast('Status terkirim semua penerima telah direset.');
     };
 
     function buildWaDirectUrl(recipient, template, baseUrl) {
@@ -3274,47 +3302,29 @@
                 <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">#${i + 1}</span>
                 <p class="text-xs font-bold text-slate-800 truncate">${escapeHtml(rec.name)}</p>
                 ${rec.sent
-                  ? `<span class="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold shrink-0">Terkirim</span>`
-                  : `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold shrink-0">Siap Kirim</span>`
+                  ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-600 text-white">Terkirim</span>`
+                  : `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">Siap Kirim</span>`
                 }
               </div>
-              <p class="text-[11px] font-semibold mt-0.5 ${rec.phone ? 'text-emerald-700' : 'text-slate-400'} truncate">
-                📱 ${escapeHtml(formatDisplayPhone(rec.phone))}
-              </p>
-              <p class="text-[10px] text-slate-400 font-mono truncate">${escapeHtml(personalLink)}</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(formatDisplayPhone(rec.phone))}</p>
+              <p class="text-[10px] font-mono text-emerald-700 truncate mt-0.5">${escapeHtml(personalLink)}</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <button type="button" onclick="copyCustomWaText(${i})" title="Salin Pesan" class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">
-                Salin
+              <button type="button" onclick="copyToClipboard(window._generatedMessages[${i}], 'Pesan untuk ${escapeHtml(rec.name)} disalin!')" class="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition" title="Salin Pesan & Link">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
               </button>
-              <button type="button" onclick="markRecipientSentAndOpen(${i})" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 flex items-center gap-1 shadow-sm">
-                <i data-lucide="send" class="w-3 h-3"></i>
-                <span>${rec.phone ? 'Kirim WA' : 'Pilih WA'}</span>
+              <button type="button" onclick="markRecipientSentAndOpen(${i})" class="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-2xs">
+                <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                <span>Kirim WA</span>
               </button>
-              <button type="button" onclick="removeWaRecipient(${i})" title="Hapus Tamu" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50">
+              <button type="button" onclick="removeWaRecipient(${i})" class="p-2 rounded-lg text-rose-500 hover:bg-rose-50 transition" title="Hapus">
                 <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
               </button>
             </div>
           </div>
         `;
       }).join('');
-
       if (window.lucide) lucide.createIcons();
-    };
-
-    window.resetAllWaSentStatus = () => {
-      if (!Array.isArray(state.waRecipients)) return;
-      state.waRecipients.forEach(r => r.sent = false);
-      generateGuestLinks();
-      renderBroadcastPanel();
-      syncWaRecipientsToCloud();
-      showToast('Status seluruh penerima direset ke Siap Kirim.');
-    };
-
-    window.copyCustomWaText = (idx) => {
-      if (window._generatedMessages && window._generatedMessages[idx]) {
-        copyToClipboard(window._generatedMessages[idx], 'Teks undangan WhatsApp disalin!');
-      }
     };
 
     // -----------------------------------------------------------------------
